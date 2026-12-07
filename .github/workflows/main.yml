@@ -50,6 +50,25 @@ jobs:
       - name: Sync Android
         run: npx cap sync android
 
+      - name: Pin AndroidX Activity to compile SDK 35 compatible version
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/build.gradle")
+          content = path.read_text()
+          block = """
+          configurations.configureEach {
+              resolutionStrategy.force(
+                  'androidx.activity:activity:1.10.1',
+                  'androidx.activity:activity-ktx:1.10.1',
+                  'androidx.activity:activity-compose:1.10.1'
+              )
+          }
+          """
+          if "androidx.activity:activity-compose:1.10.1" not in content:
+              path.write_text(content + "\\n" + block)
+          PY
+
       - name: Build APK
         run: |
           cd android
