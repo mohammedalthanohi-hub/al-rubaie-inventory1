@@ -1,34 +1,38 @@
-import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
+import { CapacitorBarcodeScanner } from '@capacitor/barcode-scanner';
 
 window.scannerPurpose = 'add';
+window.scannerActive = false;
 
 window.startScanner = async function (purpose = 'add') {
+  if (window.scannerActive) return;
   window.scannerPurpose = purpose;
+  window.scannerActive = true;
 
   try {
-    const result = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
+    const result = await CapacitorBarcodeScanner.scanBarcode({
+      hint: 17,
+      scanInstructions: 'وجّه الكاميرا نحو الباركود',
+      scanText: 'مسح',
+      cameraDirection: 1,
+      scanOrientation: 3,
+      android: { scanningLibrary: 'zxing' },
+      web: { scannerFPS: 15 }
+    });
 
-    if (!result.available) {
-      await BarcodeScanner.installGoogleBarcodeScannerModule();
-      alert('بدأ تنزيل قارئ الباركود. انتظر ثم أعد المسح.');
-      return;
-    }
-
-    const scanResult = await BarcodeScanner.scan();
-
-    if (scanResult.barcodes && scanResult.barcodes.length > 0) {
-      const barcode = scanResult.barcodes[0].rawValue || '';
+    const barcode = String(result?.ScanResult ?? '').trim();
+    if (barcode && typeof window.handleScannedBarcode === 'function') {
       window.handleScannedBarcode(barcode);
     }
   } catch (error) {
-    alert('تعذر تشغيل قارئ الباركود: ' + (error.message || error));
+    const message = error?.message || String(error);
+    if (!/cancel|dismiss/i.test(message)) {
+      alert('تعذر قراءة الباركود: ' + message);
+    }
+  } finally {
+    window.scannerActive = false;
   }
 };
 
 window.stopScanner = async function () {
-  try {
-    await BarcodeScanner.stopScan();
-  } catch (error) {
-    console.log(error);
-  }
+  window.scannerActive = false;
 };
