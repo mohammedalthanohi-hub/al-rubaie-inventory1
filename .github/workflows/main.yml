@@ -41,7 +41,7 @@ jobs:
           from pathlib import Path
           path = Path("android/variables.gradle")
           content = path.read_text()
-          updated, count = re.subn(r'(?m)(minSdkVersion\\s*=\\s*)\\d+', r'\\g<1>26', content)
+          updated, count = re.subn(r'(?m)(minSdkVersion\s*=\s*)\d+', r'\g<1>26', content)
           if count == 0:
               raise SystemExit("Could not find minSdkVersion")
           path.write_text(updated)
