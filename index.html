@@ -209,18 +209,21 @@ function findHeaderIndex(headers, aliases){
   return normalized.findIndex(h=>aliases.includes(h));
 }
 
-// التصدير: اسم الصنف، الكمية الفعلية، سعر الشراء.
+// التصدير: اسم الصنف، كمية النظام، سعر الشراء، الفعلي، الفارق.
 async function exportExcel(){
   if(typeof XLSX==='undefined'){alert('مكتبة Excel غير جاهزة.');return;}
   if(!stock.length){alert('لا توجد أصناف لتصديرها.');return;}
   try{
-    const rows=[['اسم الصنف','الكمية الفعلية','سعر الشراء']];
+    const rows=[['اسم الصنف','كمية النظام','سعر الشراء','الفعلي','الفارق']];
     stock.forEach(x=>{
-      const actual=x.actualQty!==undefined && x.actualQty!==null && x.actualQty!==''?Number(x.actualQty):'';
-      rows.push([x.name||'',actual,Number(x.price)||0]);
+      const systemQty=Number(x.qty)||0;
+      const hasActual=x.actualQty!==undefined && x.actualQty!==null && x.actualQty!=='';
+      const actual=hasActual?Number(x.actualQty):'';
+      const difference=hasActual?Number(x.actualQty)-systemQty:'';
+      rows.push([x.name||'',systemQty,Number(x.price)||0,actual,difference]);
     });
     const ws=XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols']=[{wch:30},{wch:18},{wch:18}];
+    ws['!cols']=[{wch:30},{wch:16},{wch:18},{wch:16},{wch:16}];
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,ws,'الجرد الفعلي');
     const base64=XLSX.write(wb,{bookType:'xlsx',type:'base64'});
@@ -247,7 +250,7 @@ async function exportExcel(){
   }
 }
 
-// الاستيراد: اسم الصنف، الباركود، كمية النظام، سعر الشراء، سعر البيع.
+// الاستيراد: اسم الصنف، الباركود، كمية النظام، سعر الشراء فقط.
 function normalizeItemName(value){
   return String(value??'').normalize('NFKC')
     .replace(/[\u064B-\u065F\u0670\u0640]/g,'')
@@ -273,9 +276,8 @@ function importExcel(event){
       const barcodeIndex=findHeaderIndex(headers,['رمزالباركود','الباركود','باركود','barcode','barcodeno']);
       const qtyIndex=findHeaderIndex(headers,['كميةالنظام','الكميهالنظام','الكميةالمسجلة','الكميهالمسجله','الكمية','الكميه','العدد','qty','quantity','systemqty']);
       const priceIndex=findHeaderIndex(headers,['سعرالشراء','سعرالشراءللوحدة','سعرشراء','price','purchaseprice']);
-      const salePriceIndex=findHeaderIndex(headers,['سعرالبيع','سعرالبيعللوحدة','saleprice','sellingprice']);
-      if(nameIndex<0||barcodeIndex<0||qtyIndex<0||priceIndex<0||salePriceIndex<0){
-        alert('عناوين الأعمدة المطلوبة بالترتيب: اسم الصنف، رمز الباركود، كمية النظام، سعر الشراء، سعر البيع.');
+      if(nameIndex<0||barcodeIndex<0||qtyIndex<0||priceIndex<0){
+        alert('عناوين الأعمدة المطلوبة: اسم الصنف، رمز الباركود، كمية النظام، سعر الشراء.');
         return;
       }
       let added=0,updated=0,skipped=0,barcodeConflicts=0;
@@ -285,8 +287,7 @@ function importExcel(event){
         if(!name){skipped++;continue;}
         const qty=parseExcelNumber(row[qtyIndex]);
         const price=parseExcelNumber(row[priceIndex]);
-        const salePrice=parseExcelNumber(row[salePriceIndex]);
-        if(!Number.isFinite(qty)||qty<0||!Number.isFinite(price)||price<0||!Number.isFinite(salePrice)||salePrice<0){skipped++;continue;}
+        if(!Number.isFinite(qty)||qty<0||!Number.isFinite(price)||price<0){skipped++;continue;}
         const key=normalizeItemName(name);
         let existingIndex=-1;
         if(barcode) existingIndex=stock.findIndex(x=>normalizeBarcode(x.barcode)===barcode);
@@ -302,7 +303,7 @@ function importExcel(event){
         }else{
           const duplicateBarcode=barcode?stock.some(x=>normalizeBarcode(x.barcode)===barcode):false;
           if(duplicateBarcode){barcodeConflicts++;skipped++;continue;}
-          stock.push({barcode,name,qty,price,salePrice});
+          stock.push({barcode,name,qty,price});
           added++;
         }
       }
