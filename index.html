@@ -50,6 +50,8 @@ button.secondary{background:#0f766e}
 <div id="countResult" class="result">لم يتم اختيار صنف بعد.</div>
 <input id="actualQty" type="number" min="0" step="any" placeholder="أدخل الكمية الفعلية">
 <button type="button" onclick="saveActualCount()">💾 حفظ الكمية الفعلية</button>
+<button type="button" class="small" onclick="startNewInventorySession()">＋ بدء عملية جرد جديدة</button>
+<p class="muted" id="activeSessionLabel"></p>
 </div>
 
 <div class="card">
@@ -66,6 +68,19 @@ button.secondary{background:#0f766e}
 </div>
 
 <div class="card">
+<h3>تقارير الجرد</h3>
+<p class="muted">احفظ كل عملية جرد مستقلة، وارجع إلى نتائج أي عملية سابقة متى شئت.</p>
+<button type="button" class="secondary" onclick="startNewInventorySession()">＋ بدء عملية جرد جديدة</button>
+<select id="reportSession" onchange="renderReports()" style="width:100%;padding:12px;margin:6px 0;border-radius:8px;font-size:16px">
+<option value="latest">آخر عملية جرد</option>
+<option value="all">جميع عمليات الجرد</option>
+</select>
+<div id="reportSummary" class="result">لا توجد نتائج جرد محفوظة بعد.</div>
+<div id="reportTable"></div>
+<button type="button" onclick="exportInventoryReport()">📊 تصدير التقرير إلى Excel</button>
+</div>
+
+<div class="card">
 <h3>بحث عن صنف</h3>
 <input id="search" placeholder="اكتب اسم الصنف أو الباركود" oninput="showItems()">
 <h3>الأصناف المسجلة</h3>
@@ -77,6 +92,8 @@ button.secondary{background:#0f766e}
 <script src="./native.js"></script>
 <script>
 let stock = JSON.parse(localStorage.getItem('stock') || '[]');
+let inventorySessions = JSON.parse(localStorage.getItem('inventory_sessions') || '[]');
+let activeSessionId = localStorage.getItem('active_inventory_session') || '';
 let selectedCountIndex = -1;
 
 function save(){
@@ -175,6 +192,51 @@ function handleScannedBarcode(value){
     }
   }
 }
+function persistInventorySessions(){
+  localStorage.setItem('inventory_sessions',JSON.stringify(inventorySessions));
+  if(activeSessionId)localStorage.setItem('active_inventory_session',activeSessionId);
+  else localStorage.removeItem('active_inventory_session');
+}
+function getActiveSession(){
+  return inventorySessions.find(s=>s.id===activeSessionId)||null;
+}
+function startNewInventorySession(){
+  const active=getActiveSession();
+  if(active && active.counts && active.counts.length && !confirm('ستبدأ عملية جرد جديدة، وستبقى نتائج العملية الحالية محفوظة في التقارير. هل تريد المتابعة؟'))return;
+  const now=new Date();
+  const session={id:String(Date.now()),startedAt:now.toISOString(),label:'جرد '+now.toLocaleString('ar'),counts:[]};
+  inventorySessions.push(session);
+  activeSessionId=session.id;
+  persistInventorySessions();
+  renderReports();
+  updateActiveSessionLabel();
+  alert('بدأت عملية جرد جديدة. ستُحفظ الأصناف التي تجردها ضمن هذه العملية.');
+}
+function updateActiveSessionLabel(){
+  const el=document.getElementById('activeSessionLabel');
+  if(!el)return;
+  const session=getActiveSession();
+  el.textContent=session?'عملية الجرد الحالية: '+session.label:'لا توجد عملية جرد نشطة؛ سيتم إنشاء واحدة تلقائياً عند حفظ أول صنف.';
+}
+function countKey(x){
+  return String(x.barcode||'').trim() || String(x.name||'').trim().toLowerCase();
+}
+function migrateLegacyHistory(){
+  if(inventorySessions.length)return;
+  const legacy=stock.filter(x=>x.actualQty!==undefined&&x.actualQty!==null&&x.actualQty!=='');
+  if(!legacy.length)return;
+  const session={id:'legacy-'+Date.now(),startedAt:new Date().toISOString(),label:'نتائج الجرد السابقة قبل تحديث التقارير',counts:[]};
+  legacy.forEach(x=>session.counts.push({
+    key:countKey(x),name:x.name||'',barcode:x.barcode||'',
+    systemQty:Number(x.qty)||0,purchasePrice:Number(x.price)||0,
+    actualQty:Number(x.actualQty)||0,
+    difference:(Number(x.actualQty)||0)-(Number(x.qty)||0),
+    countedAt:x.countedAt||''
+  }));
+  inventorySessions.push(session);
+  activeSessionId='';
+  persistInventorySessions();
+}
 function saveActualCount(){
   if(selectedCountIndex<0 || !stock[selectedCountIndex]){
     alert('امسح باركود الصنف أو اختره من قائمة الأصناف أولاً.');
@@ -185,11 +247,100 @@ function saveActualCount(){
     alert('أدخل كمية فعلية صحيحة (صفر أو أكثر).');
     return;
   }
-  stock[selectedCountIndex].actualQty=Number(raw);
-  stock[selectedCountIndex].countedAt=new Date().toLocaleString('ar');
+  const item=stock[selectedCountIndex];
+  const now=new Date();
+  item.actualQty=Number(raw);
+  item.countedAt=now.toLocaleString('ar');
+  let session=getActiveSession();
+  if(!session){
+    session={id:String(Date.now()),startedAt:now.toISOString(),label:'جرد '+now.toLocaleString('ar'),counts:[]};
+    inventorySessions.push(session);
+    activeSessionId=session.id;
+  }
+  const record={
+    key:countKey(item),name:item.name||'',barcode:item.barcode||'',
+    systemQty:Number(item.qty)||0,purchasePrice:Number(item.price)||0,
+    actualQty:Number(raw),difference:Number(raw)-(Number(item.qty)||0),
+    countedAt:now.toISOString()
+  };
+  const oldIndex=session.counts.findIndex(r=>r.key===record.key);
+  if(oldIndex>=0)session.counts[oldIndex]=record;
+  else session.counts.push(record);
+  persistInventorySessions();
   save();
   renderCountSelection();
-  alert('تم حفظ الكمية الفعلية دون تغيير كمية المخزون المسجلة.');
+  renderReports();
+  updateActiveSessionLabel();
+  alert('تم حفظ الكمية الفعلية ضمن سجل عملية الجرد. ستبقى نتائج عمليات الجرد السابقة محفوظة.');
+}
+function getReportSessions(){
+  const selector=document.getElementById('reportSession');
+  const value=selector?selector.value:'latest';
+  if(value==='all')return inventorySessions;
+  if(value==='latest')return inventorySessions.length?[inventorySessions[inventorySessions.length-1]]:[];
+  return inventorySessions.filter(s=>s.id===value);
+}
+function reportRecords(){
+  return getReportSessions().flatMap(s=>(s.counts||[]).map(r=>({...r,sessionLabel:s.label})));
+}
+function formatAmount(value){
+  return (Number(value)||0).toLocaleString('ar',{maximumFractionDigits:2});
+}
+function renderReports(){
+  const selector=document.getElementById('reportSession');
+  if(!selector)return;
+  const previous=selector.value||'latest';
+  selector.innerHTML='<option value="latest">آخر عملية جرد</option><option value="all">جميع عمليات الجرد</option>'+
+    inventorySessions.map(s=>'<option value="'+escapeHTML(s.id)+'">'+escapeHTML(s.label)+'</option>').join('');
+  selector.value=[...selector.options].some(o=>o.value===previous)?previous:'latest';
+  const sessions=getReportSessions();
+  const records=sessions.flatMap(s=>(s.counts||[]));
+  const systemValue=records.reduce((a,r)=>a+(Number(r.systemQty)||0)*(Number(r.purchasePrice)||0),0);
+  const actualValue=records.reduce((a,r)=>a+(Number(r.actualQty)||0)*(Number(r.purchasePrice)||0),0);
+  const shortage=records.filter(r=>Number(r.difference)<0);
+  const surplus=records.filter(r=>Number(r.difference)>0);
+  const shortageValue=shortage.reduce((a,r)=>a+Math.abs(Number(r.difference))*(Number(r.purchasePrice)||0),0);
+  const surplusValue=surplus.reduce((a,r)=>a+Number(r.difference)*(Number(r.purchasePrice)||0),0);
+  const netValue=actualValue-systemValue;
+  document.getElementById('reportSummary').innerHTML=
+    '<b>عدد عمليات الجرد المحفوظة:</b> '+sessions.length+
+    '<br><b>عدد الأصناف المجردة:</b> '+records.length+
+    '<hr><b>إجمالي قيمة كمية النظام بسعر الشراء:</b> '+formatAmount(systemValue)+
+    '<br><b>إجمالي قيمة الكمية الفعلية بسعر الشراء:</b> '+formatAmount(actualValue)+
+    '<br><span class="bad"><b>إجمالي قيمة العجز:</b> '+formatAmount(shortageValue)+'</span>'+
+    '<br><span class="good"><b>إجمالي قيمة الوفر:</b> '+formatAmount(surplusValue)+'</span>'+
+    '<br><b>صافي فرق القيمة (الفعلي ناقص النظام):</b> '+formatAmount(netValue);
+  document.getElementById('reportTable').innerHTML=records.length?
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:13px"><thead><tr><th>الصنف</th><th>النظام</th><th>الفعلي</th><th>الفارق</th><th>سعر الشراء</th><th>قيمة الفارق</th></tr></thead><tbody>'+
+    records.map(r=>'<tr><td>'+escapeHTML(r.name)+'</td><td>'+formatAmount(r.systemQty)+'</td><td>'+formatAmount(r.actualQty)+'</td><td>'+formatAmount(r.difference)+'</td><td>'+formatAmount(r.purchasePrice)+'</td><td>'+formatAmount((Number(r.difference)||0)*(Number(r.purchasePrice)||0))+'</td></tr>').join('')+
+    '</tbody></table></div>':'<p class="muted">لا توجد نتائج في عملية الجرد المحددة.</p>';
+}
+async function exportInventoryReport(){
+  if(typeof XLSX==='undefined'){alert('مكتبة Excel غير جاهزة.');return;}
+  const sessions=getReportSessions();
+  const records=sessions.flatMap(s=>(s.counts||[]).map(r=>({...r,sessionLabel:s.label})));
+  if(!records.length){alert('لا توجد نتائج لتصديرها.');return;}
+  const rows=[['عملية الجرد','وقت وتاريخ الجرد','اسم الصنف','الباركود','كمية النظام','الكمية الفعلية','الفارق','سعر الشراء','قيمة النظام بسعر الشراء','قيمة الفعلي بسعر الشراء','قيمة الفارق']];
+  records.forEach(r=>{
+    const price=Number(r.purchasePrice)||0,system=Number(r.systemQty)||0,actual=Number(r.actualQty)||0,diff=Number(r.difference)||0;
+    rows.push([r.sessionLabel||'',r.countedAt?new Date(r.countedAt).toLocaleString('ar'): '',r.name||'',r.barcode||'',system,actual,diff,price,system*price,actual*price,diff*price]);
+  });
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:28},{wch:24},{wch:30},{wch:20},{wch:15},{wch:15},{wch:15},{wch:15},{wch:24},{wch:24},{wch:18}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'تقارير الجرد');
+  const base64=XLSX.write(wb,{bookType:'xlsx',type:'base64'});
+  const fileName='تقارير_جرد_الربيعي.xlsx';
+  if(window.NativeFiles&&typeof window.NativeFiles.saveFile==='function'){
+    const saved=await window.NativeFiles.saveFile(fileName,base64,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    if(saved&&saved.cancelled)return;
+    alert('تم حفظ تقرير Excel في مجلد Downloads داخل مجلد Al-Rubaie Market.');return;
+  }
+  const binary=atob(base64),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
 function toArabicWesternNumber(value){
@@ -317,7 +468,7 @@ function importExcel(event){
   reader.readAsArrayBuffer(file);
 }
 async function backupData(){
-  const json=JSON.stringify(stock,null,2);
+  const json=JSON.stringify({version:2,stock,inventorySessions,activeSessionId},null,2);
   const base64=btoa(unescape(encodeURIComponent(json)));
   const stamp=new Date().toISOString().replace(/[:.]/g,'-');
   const fileName='نسخة_احتياطية_الربيعي_'+stamp+'.json';
@@ -340,19 +491,28 @@ function restoreBackup(event){
   reader.onload=function(e){
     try{
       const data=JSON.parse(e.target.result);
-      if(!Array.isArray(data)||!data.every(x=>x&&typeof x.name==='string')){alert('ملف النسخة الاحتياطية غير صالح');return;}
-      if(confirm('سيتم استبدال بيانات المخزون الحالية. هل تريد المتابعة؟')){
-        stock=data.map(x=>({...x,name:x.name,barcode:String(x.barcode||''),qty:Number(x.qty)||0,price:Number(x.price)||0}));
-        save();selectedCountIndex=-1;renderCountSelection();alert('تمت استعادة البيانات بنجاح');
+      const restoredStock=Array.isArray(data)?data:data&&Array.isArray(data.stock)?data.stock:null;
+      if(!restoredStock||!restoredStock.every(x=>x&&typeof x.name==='string')){alert('ملف النسخة الاحتياطية غير صالح');return;}
+      if(confirm('سيتم استبدال بيانات المخزون وسجلات الجرد الحالية. هل تريد المتابعة؟')){
+        stock=restoredStock.map(x=>({...x,name:x.name,barcode:String(x.barcode||''),qty:Number(x.qty)||0,price:Number(x.price)||0}));
+        inventorySessions=!Array.isArray(data)?(Array.isArray(data.inventorySessions)?data.inventorySessions:[]):[];
+        activeSessionId=!Array.isArray(data)?(data.activeSessionId||''):'';
+        persistInventorySessions();
+        if(!inventorySessions.length)migrateLegacyHistory();
+        save();selectedCountIndex=-1;renderCountSelection();renderReports();updateActiveSessionLabel();
+        alert('تمت استعادة بيانات المخزون وسجلات الجرد بنجاح');
       }
     }catch(error){alert('تعذر استعادة النسخة الاحتياطية');}
     finally{event.target.value='';}
   };
   reader.readAsText(file);
 }
+migrateLegacyHistory();
 showItems();
 updateSavedTime();
 renderCountSelection();
+renderReports();
+updateActiveSessionLabel();
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(error=>console.error('SW error:',error)));
 }
