@@ -21,6 +21,15 @@ button.secondary{background:#0f766e}
 .muted{color:#64748b;font-size:14px}
 .good{color:#166534;font-weight:bold}
 .bad{color:#b91c1c;font-weight:bold}
+.surplus{color:#1d4ed8;font-weight:bold}
+.match{color:#15803d;font-weight:bold}
+.shortage{color:#dc2626;font-weight:bold}
+.history-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+.history-table th,.history-table td{border:1px solid #dbe3dc;padding:9px;text-align:center;white-space:nowrap}
+.history-table th{background:#e8f2e9;color:#14532d}
+.history-scroll{overflow-x:auto}
+.history-picked{background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin:8px 0}
+
 #reader{width:100%;margin-top:10px}
 .result{background:#f8fafc;border:1px solid #cbd5e1;padding:12px;border-radius:8px;margin-top:10px}
 </style>
@@ -78,6 +87,15 @@ button.secondary{background:#0f766e}
 <div id="reportSummary" class="result">لا توجد نتائج جرد محفوظة بعد.</div>
 <div id="reportTable"></div>
 <button type="button" onclick="exportInventoryReport()">📊 تصدير التقرير إلى Excel</button>
+</div>
+
+<div class="card">
+<h3>تقرير حركة صنف حسب الجرد</h3>
+<p class="muted">ابحث باسم الصنف لعرض جميع مرات جرده مرتبة حسب التاريخ، مع حالة كل عملية وقيمة الكمية الفعلية.</p>
+<input id="itemHistorySearch" placeholder="ابحث باسم المادة..." oninput="renderItemHistory()">
+<div id="itemHistoryResults"></div>
+<div id="itemHistoryReport"></div>
+<button type="button" id="exportItemHistoryButton" onclick="exportItemHistory()" style="display:none">📥 تصدير تقرير الصنف إلى Excel</button>
 </div>
 
 <div class="card">
@@ -343,6 +361,101 @@ async function exportInventoryReport(){
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 
+
+let selectedHistoryKey='';
+function historyDateValue(value){
+  if(!value)return 0;
+  const d=new Date(value);
+  return Number.isNaN(d.getTime())?0:d.getTime();
+}
+function historyDateText(value){
+  if(!value)return 'غير محدد';
+  const d=new Date(value);
+  return Number.isNaN(d.getTime())?String(value):d.toLocaleString('ar');
+}
+function historyStatus(record){
+  const delta=(Number(record.systemQty)||0)-(Number(record.actualQty)||0);
+  if(delta===0)return {label:'مطابق',className:'match'};
+  if(delta<0)return {label:'وفر '+formatAmount(delta),className:'surplus'};
+  return {label:'عجز +'+formatAmount(delta),className:'shortage'};
+}
+function getHistoryItems(query){
+  const map=new Map();
+  inventorySessions.forEach(session=>(session.counts||[]).forEach(record=>{
+    const key=String(record.key||record.barcode||record.name||'').trim();
+    const name=String(record.name||'').trim();
+    if(!key||!name||(query&&!name.toLocaleLowerCase().includes(query)))return;
+    if(!map.has(key))map.set(key,{key,name,barcode:record.barcode||''});
+  }));
+  stock.forEach(item=>{
+    const key=countKey(item),name=String(item.name||'').trim();
+    if(!name||(query&&!name.toLocaleLowerCase().includes(query)))return;
+    if(!map.has(key))map.set(key,{key,name,barcode:item.barcode||''});
+  });
+  return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+}
+function getItemHistory(key){
+  const rows=[];
+  inventorySessions.forEach(session=>(session.counts||[]).forEach(record=>{
+    const recordKey=String(record.key||record.barcode||record.name||'').trim();
+    if(recordKey===key)rows.push({...record,sessionLabel:session.label||'عملية جرد',sessionStartedAt:session.startedAt||''});
+  }));
+  return rows.sort((a,b)=>historyDateValue(b.countedAt||b.sessionStartedAt)-historyDateValue(a.countedAt||a.sessionStartedAt));
+}
+function renderItemHistory(){
+  const input=document.getElementById('itemHistorySearch');
+  const results=document.getElementById('itemHistoryResults');
+  const report=document.getElementById('itemHistoryReport');
+  const button=document.getElementById('exportItemHistoryButton');
+  if(!input||!results||!report||!button)return;
+  const query=input.value.trim().toLocaleLowerCase();
+  const items=getHistoryItems(query);
+  if(!query){results.innerHTML='<p class="muted">اكتب اسم الصنف لعرض سجل جرده.</p>';report.innerHTML='';button.style.display='none';selectedHistoryKey='';return;}
+  if(!items.length){results.innerHTML='<p class="muted">لا توجد أصناف بهذا الاسم.</p>';report.innerHTML='';button.style.display='none';selectedHistoryKey='';return;}
+  results.innerHTML=items.slice(0,30).map(item=>'<button type="button" class="small" onclick="selectItemHistory(\''+encodeURIComponent(item.key)+'\')">'+escapeHTML(item.name)+(item.barcode?' · '+escapeHTML(item.barcode):'')+'</button>').join('')+(items.length>30?'<p class="muted">تظهر أول 30 نتيجة؛ أضف حروفاً لتضييق البحث.</p>':'');
+  if(selectedHistoryKey&&!items.some(x=>x.key===selectedHistoryKey)){selectedHistoryKey='';report.innerHTML='';button.style.display='none';}
+}
+function selectItemHistory(encodedKey){
+  selectedHistoryKey=decodeURIComponent(encodedKey);
+  const history=getItemHistory(selectedHistoryKey);
+  const item=getHistoryItems('').find(x=>x.key===selectedHistoryKey);
+  const report=document.getElementById('itemHistoryReport');
+  const button=document.getElementById('exportItemHistoryButton');
+  if(!item||!history.length){report.innerHTML='<p class="muted">هذا الصنف لا توجد له عمليات جرد محفوظة حتى الآن.</p>';button.style.display='none';return;}
+  const latest=history[0],status=historyStatus(latest);
+  const price=Number(latest.purchasePrice)||0,actual=Number(latest.actualQty)||0;
+  report.innerHTML='<div class="history-picked"><b>الصنف:</b> '+escapeHTML(item.name)+'<br><b>آخر حالة:</b> <span class="'+status.className+'">'+status.label+'</span><br><b>آخر عدد فعلي:</b> '+formatAmount(actual)+'<br><b>سعر الشراء:</b> '+formatAmount(price)+'<br><b>إجمالي آخر عدد فعلي:</b> '+formatAmount(actual*price)+'</div><h4>فترات وعمليات الجرد السابقة ('+history.length+')</h4><div class="history-scroll"><table class="history-table"><thead><tr><th>التاريخ والوقت</th><th>عملية الجرد</th><th>آخر حالة</th><th>العدد الفعلي</th><th>سعر الشراء</th><th>إجمالي العدد الفعلي</th></tr></thead><tbody>'+history.map(r=>{const s=historyStatus(r),qty=Number(r.actualQty)||0,p=Number(r.purchasePrice)||0;return '<tr><td>'+escapeHTML(historyDateText(r.countedAt||r.sessionStartedAt))+'</td><td>'+escapeHTML(r.sessionLabel)+'</td><td class="'+s.className+'">'+s.label+'</td><td>'+formatAmount(qty)+'</td><td>'+formatAmount(p)+'</td><td>'+formatAmount(qty*p)+'</td></tr>';}).join('')+'</tbody></table></div>';
+  button.style.display='block';
+}
+async function exportItemHistory(){
+  if(typeof XLSX==='undefined'){alert('مكتبة Excel غير جاهزة.');return;}
+  if(!selectedHistoryKey){alert('ابحث عن صنف واختره أولاً.');return;}
+  const history=getItemHistory(selectedHistoryKey);
+  const item=getHistoryItems('').find(x=>x.key===selectedHistoryKey);
+  if(!item||!history.length){alert('لا توجد عمليات جرد محفوظة لهذا الصنف.');return;}
+  const latest=history[0],latestStatus=historyStatus(latest);
+  const rows=[['تقرير حركة صنف - الربيعي ماركت'],['اسم الصنف',item.name],['آخر حالة',latestStatus.label],['آخر عدد فعلي',Number(latest.actualQty)||0],['سعر الشراء',Number(latest.purchasePrice)||0],['إجمالي آخر عدد فعلي',(Number(latest.actualQty)||0)*(Number(latest.purchasePrice)||0)],[],['التاريخ والوقت','عملية الجرد','اسم الصنف','آخر حالة','العدد الفعلي','سعر الشراء','إجمالي العدد الفعلي']];
+  history.forEach(r=>{const s=historyStatus(r),qty=Number(r.actualQty)||0,p=Number(r.purchasePrice)||0;rows.push([historyDateText(r.countedAt||r.sessionStartedAt),r.sessionLabel||'',r.name||item.name,s.label,qty,p,qty*p]);});
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:25},{wch:28},{wch:30},{wch:18},{wch:17},{wch:17},{wch:24}];
+  ws['!autofilter']={ref:'A8:G'+(8+history.length)};
+  ws['!freeze']={xSplit:0,ySplit:8,topLeftCell:'A9',activePane:'bottomLeft',state:'frozen'};
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'سجل الصنف');
+  const base64=XLSX.write(wb,{bookType:'xlsx',type:'base64'});
+  const safeName=item.name.replace(/[\\/:*?"<>|]/g,'_').slice(0,45)||'صنف';
+  const fileName='تقرير_'+safeName+'_جرد_الربيعي.xlsx';
+  try{
+    if(window.NativeFiles&&typeof window.NativeFiles.saveFile==='function'){
+      const saved=await window.NativeFiles.saveFile(fileName,base64,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      if(saved&&saved.cancelled)return;
+      alert('تم حفظ تقرير الصنف في مجلد Downloads داخل مجلد Al-Rubaie Market.');return;
+    }
+    const binary=atob(base64),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    const blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);alert('تم إنشاء ملف Excel.');
+  }catch(error){if(error&&error.name==='AbortError')return;alert('تعذر تصدير التقرير: '+(error.message||error));}
+}
 function toArabicWesternNumber(value){
   return String(value??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 }
@@ -513,6 +626,7 @@ updateSavedTime();
 renderCountSelection();
 renderReports();
 updateActiveSessionLabel();
+renderItemHistory();
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(error=>console.error('SW error:',error)));
 }
