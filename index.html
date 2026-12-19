@@ -618,7 +618,7 @@ function importExcel(event){
         if(!name){skipped++;continue;}
         const qty=parseExcelNumber(row[qtyIndex]);
         const price=parseExcelNumber(row[priceIndex]);
-        if(!Number.isFinite(qty)||qty<0||!Number.isFinite(price)||price<0){skipped++;continue;}
+        if(!Number.isFinite(qty)||!Number.isFinite(price)||price<0){skipped++;continue;}
         const key=normalizeItemName(name);
         let existingIndex=-1;
         if(barcode) existingIndex=stock.findIndex(x=>normalizeBarcode(x.barcode)===barcode);
