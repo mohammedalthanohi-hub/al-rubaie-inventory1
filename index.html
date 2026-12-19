@@ -58,6 +58,7 @@ button.secondary{background:#0f766e}
 <button type="button" class="secondary" onclick="startScanner('count')">📷 مسح باركود للبحث والجرد</button>
 <div id="countResult" class="result">لم يتم اختيار صنف بعد.</div>
 <input id="actualQty" type="number" min="0" step="any" placeholder="أدخل الكمية الفعلية">
+<textarea id="countNote" rows="3" placeholder="ملاحظة سبب العجز أو الوفر (اختياري)" style="width:100%;padding:12px;margin:6px 0;border:1px solid #bbb;border-radius:8px;font:16px Arial;resize:vertical"></textarea>
 <button type="button" onclick="saveActualCount()">💾 حفظ الكمية الفعلية</button>
 <button type="button" class="small" onclick="startNewInventorySession()">＋ بدء عملية جرد جديدة</button>
 <p class="muted" id="activeSessionLabel"></p>
@@ -174,6 +175,9 @@ function selectItemForCount(i){
   selectedCountIndex=i;
   const item=stock[i];
   document.getElementById('actualQty').value=item.actualQty??'';
+  const active=getActiveSession();
+  const previous=active&&(active.counts||[]).find(r=>r.key===countKey(item));
+  document.getElementById('countNote').value=previous?.note||item.countNote||'';
   renderCountSelection();
   document.getElementById('actualQty').focus();
 }
@@ -268,6 +272,8 @@ function saveActualCount(){
   const item=stock[selectedCountIndex];
   const now=new Date();
   item.actualQty=Number(raw);
+  const note=document.getElementById('countNote').value.trim();
+  item.countNote=note;
   item.countedAt=now.toLocaleString('ar');
   let session=getActiveSession();
   if(!session){
@@ -279,7 +285,7 @@ function saveActualCount(){
     key:countKey(item),name:item.name||'',barcode:item.barcode||'',
     systemQty:Number(item.qty)||0,purchasePrice:Number(item.price)||0,
     actualQty:Number(raw),difference:Number(raw)-(Number(item.qty)||0),
-    countedAt:now.toISOString()
+    note,countedAt:now.toISOString()
   };
   const oldIndex=session.counts.findIndex(r=>r.key===record.key);
   if(oldIndex>=0)session.counts[oldIndex]=record;
