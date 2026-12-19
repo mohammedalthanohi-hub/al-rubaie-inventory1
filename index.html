@@ -91,6 +91,23 @@ button.secondary{background:#0f766e}
 </div>
 
 <div class="card">
+<h3>التسويات الجردية</h3>
+<p class="muted">اختر عملية الجرد من قسم تقارير الجرد أعلاه. الوفر يظهر بالسالب والعجز بالموجب.</p>
+<div class="result">
+<h4>تقرير الوفر</h4>
+<div id="surplusSummary" class="muted">لا توجد أصناف وفر.</div>
+<div id="surplusTable"></div>
+<button type="button" onclick="exportAdjustmentReport('surplus')">📥 تصدير تقرير الوفر إلى Excel</button>
+</div>
+<div class="result">
+<h4>تقرير العجز</h4>
+<div id="shortageSummary" class="muted">لا توجد أصناف عجز.</div>
+<div id="shortageTable"></div>
+<button type="button" onclick="exportAdjustmentReport('shortage')">📥 تصدير تقرير العجز إلى Excel</button>
+</div>
+</div>
+
+<div class="card">
 <h3>تقرير حركة صنف حسب الجرد</h3>
 <p class="muted">ابحث باسم الصنف لعرض جميع مرات جرده مرتبة حسب التاريخ، مع حالة كل عملية وقيمة الكمية الفعلية.</p>
 <input id="itemHistorySearch" placeholder="ابحث باسم المادة..." oninput="renderItemHistory()">
@@ -345,6 +362,7 @@ function getAdjustmentRows(type){
   return reportRecords().map(r=>({...r,adjustment:(Number(r.systemQty)||0)-(Number(r.actualQty)||0)})).filter(r=>type==='surplus'?r.adjustment<0:r.adjustment>0);
 }
 function renderAdjustmentReports(){
+  if(!document.getElementById('surplusSummary')||!document.getElementById('shortageSummary'))return;
   const render=(rows,summaryId,tableId)=>{
     const totalQty=rows.reduce((sum,r)=>sum+Math.abs(r.adjustment),0);
     const totalValue=rows.reduce((sum,r)=>sum+Math.abs(r.adjustment)*(Number(r.purchasePrice)||0),0);
