@@ -32,6 +32,11 @@ button.secondary{background:#0f766e}
 
 #reader{width:100%;margin-top:10px}
 .result{background:#f8fafc;border:1px solid #cbd5e1;padding:12px;border-radius:8px;margin-top:10px}
+.lookup-result{background:#f0fdf4;border:2px solid #86b89a;border-radius:16px;padding:22px;margin-top:14px;min-height:190px;text-align:center;box-shadow:0 3px 12px rgba(20,83,45,.08)}
+.lookup-result .lookup-name{font-size:25px;font-weight:800;color:#14532d;line-height:1.5;margin:8px 0 18px}
+.lookup-result .lookup-value{font-size:20px;font-weight:700;color:#1f2937;padding:10px 6px;border-top:1px solid #d1e5d5}
+.lookup-result .lookup-code{font-size:18px;direction:ltr;letter-spacing:1px;color:#475569;overflow-wrap:anywhere}
+.lookup-empty{font-size:19px;font-weight:700;color:#64748b;padding:35px 8px}
 </style>
 </head>
 <body>
@@ -50,6 +55,14 @@ button.secondary{background:#0f766e}
 <input id="qty" type="number" min="0" step="any" placeholder="الكمية المسجلة">
 <input id="price" type="number" min="0" step="any" placeholder="سعر الشراء">
 <button onclick="addItem()">إضافة الصنف</button>
+</div>
+
+<div class="card">
+<h3>ماسح الباركود والاستعلام عن الصنف</h3>
+<p class="muted">قسم مستقل للبحث السريع. امسح الباركود لعرض بيانات الصنف بوضوح دون الدخول إلى الجرد أو تعديل المخزون.</p>
+<button type="button" class="secondary" onclick="startScanner('lookup')">📷 تشغيل ماسح الباركود</button>
+<div id="lookupResult" class="lookup-result"><div class="lookup-empty">وجّه الكاميرا نحو باركود الصنف لعرض بياناته هنا</div></div>
+<button type="button" class="small" onclick="startScanner('lookup')">مسح صنف آخر</button>
 </div>
 
 <div class="card">
@@ -213,6 +226,23 @@ function handleScannedBarcode(value){
   const code=String(value||'').trim();
   if(!code)return;
   const barcodeInput=document.getElementById('barcode');
+  if(window.scannerPurpose==='lookup'){
+    const index=stock.findIndex(x=>String(x.barcode||'').trim()===code);
+    const box=document.getElementById('lookupResult');
+    if(index<0){
+      box.innerHTML='<div class="lookup-empty">لم يتم العثور على صنف بهذا الباركود</div><div class="lookup-code">'+escapeHTML(code)+'</div>';
+      return;
+    }
+    const item=stock[index];
+    const hasActual=item.actualQty!==undefined&&item.actualQty!==null&&item.actualQty!=='';
+    box.innerHTML='<div class="lookup-name">'+escapeHTML(item.name||'اسم الصنف غير متوفر')+'</div>'+
+      '<div class="lookup-value">الباركود<br><span class="lookup-code">'+escapeHTML(item.barcode||code)+'</span></div>'+
+      '<div class="lookup-value">كمية النظام: '+formatAmount(item.qty)+'</div>'+
+      '<div class="lookup-value">سعر الشراء: '+formatAmount(item.price)+'</div>'+
+      (hasActual?'<div class="lookup-value">آخر كمية فعلية: '+formatAmount(item.actualQty)+'</div>':'')+
+      (item.countedAt?'<div class="muted" style="margin-top:12px">آخر جرد: '+escapeHTML(item.countedAt)+'</div>':'');
+    return;
+  }
   if(window.scannerPurpose==='count'){
     const index=stock.findIndex(x=>String(x.barcode||'').trim()===code);
     if(index<0){
