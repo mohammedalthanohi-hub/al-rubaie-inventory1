@@ -236,11 +236,7 @@ function handleScannedBarcode(value){
     const item=stock[index];
     const hasActual=item.actualQty!==undefined&&item.actualQty!==null&&item.actualQty!=='';
     box.innerHTML='<div class="lookup-name">'+escapeHTML(item.name||'اسم الصنف غير متوفر')+'</div>'+
-      '<div class="lookup-value">الباركود<br><span class="lookup-code">'+escapeHTML(item.barcode||code)+'</span></div>'+
-      '<div class="lookup-value">كمية النظام: '+formatAmount(item.qty)+'</div>'+
-      '<div class="lookup-value">سعر الشراء: '+formatAmount(item.price)+'</div>'+
-      (hasActual?'<div class="lookup-value">آخر كمية فعلية: '+formatAmount(item.actualQty)+'</div>':'')+
-      (item.countedAt?'<div class="muted" style="margin-top:12px">آخر جرد: '+escapeHTML(item.countedAt)+'</div>':'');
+      '<div class="lookup-value">سعر الشراء<br><span style="font-size:28px;color:#14532d">'+formatAmount(item.price)+'</span></div>';
     return;
   }
   if(window.scannerPurpose==='count'){
